@@ -10,7 +10,6 @@ use ReflectionAttribute;
 use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionParameter;
-use ReflectionType;
 use stdClass;
 use Switon\Binding\Event\ActionArgumentsResolved;
 use Switon\Binding\Event\ActionArgumentsResolving;
@@ -24,7 +23,6 @@ use Switon\Validating\Attribute\Type;
 use Switon\Validating\ConstraintInterface;
 use Switon\Validating\Validation;
 use Switon\Validating\ValidatorInterface;
-use ReflectionUnionType;
 
 use function array_fill;
 use function array_key_exists;
@@ -62,27 +60,9 @@ class ArgumentsBinder implements ArgumentsBinderInterface
     #[Autowired] protected ScalarResolverInterface $scalarResolver;
     #[Autowired] protected ObjectResolverInterface $objectResolver;
 
-    protected function getNamedTypeName(?ReflectionType $type): ?string
-    {
-        if ($type instanceof ReflectionNamedType) {
-            return $type->getName();
-        }
-
-        if ($type instanceof ReflectionUnionType) {
-            $namedType = $type->getTypes()[0] ?? null;
-            return $namedType instanceof ReflectionNamedType ? $namedType->getName() : null;
-        }
-
-        return null;
-    }
-
-    protected function isNamedObjectType(?ReflectionType $type): bool
-    {
-        return $type instanceof ReflectionNamedType && !$type->isBuiltin();
-    }
-
     /**
      * @param list<ReflectionParameter> $rParameters
+     * @param list<ReflectionNamedType> $types
      * @param array<int, mixed> $arguments
      * @param array<int, true> $resolved
      *
@@ -90,6 +70,7 @@ class ArgumentsBinder implements ArgumentsBinderInterface
      */
     protected function collectScalarCandidates(
         array $rParameters,
+        array $types,
         array $arguments,
         array $resolved
     ): array {
@@ -97,8 +78,7 @@ class ArgumentsBinder implements ArgumentsBinderInterface
         $values = [];
 
         foreach ($rParameters as $i => $rParameter) {
-            $rType = $rParameter->getType();
-            if ($this->isNamedObjectType($rType)) {
+            if (!$types[$i]->isBuiltin()) {
                 continue;
             }
 
@@ -108,12 +88,7 @@ class ArgumentsBinder implements ArgumentsBinderInterface
                 continue;
             }
 
-            $type = $this->getNamedTypeName($rType);
-            if ($type === null) {
-                continue;
-            }
-
-            $value = $this->scalarResolver->resolve($rParameter, $type);
+            $value = $this->scalarResolver->resolve($rParameter, $types[$i]->getName());
             $values[$name] = $value;
             if ($value !== null) {
                 $source[$name] = $value;
@@ -133,16 +108,14 @@ class ArgumentsBinder implements ArgumentsBinderInterface
         Validation          $validation,
         mixed               $value
     ): mixed {
-        $type = $rParameter->getType()?->getName();
         $validation->field = $rParameter->getName();
         $validation->value = $value;
-        $validation->targetType = $type;
 
         $typeConstraint = $rParameter->getAttributes(Type::class, ReflectionAttribute::IS_INSTANCEOF)[0] ?? null;
         if (!$validation->validate(
             $typeConstraint !== null
                 ? $this->maker->make($typeConstraint->getName(), $typeConstraint->getArguments())
-                : new Type($type)
+                : new Type($validation->targetType)
         )) {
             return null;
         }
@@ -170,7 +143,6 @@ class ArgumentsBinder implements ArgumentsBinderInterface
     {
         $validation->field = $rParameter->getName();
         $validation->value = null;
-        $validation->targetType = $rParameter->getType()?->getName();
 
         $required = Attributes::first($rParameter, Required::class);
         if ($required !== null) {
@@ -190,6 +162,7 @@ class ArgumentsBinder implements ArgumentsBinderInterface
         }
 
         $rParameters = $rMethod->getParameters();
+        $types = [];
         foreach ($rParameters as $rParameter) {
             $type = $rParameter->getType();
             if (!$type instanceof ReflectionNamedType) {
@@ -198,6 +171,7 @@ class ArgumentsBinder implements ArgumentsBinderInterface
                     ['parameter' => $rParameter->getName()]
                 );
             }
+            $types[] = $type;
         }
 
         $unresolved = new stdClass();
@@ -222,13 +196,8 @@ class ArgumentsBinder implements ArgumentsBinderInterface
                 continue;
             }
 
-            $rType = $rParameter->getType();
-            $type = $this->getNamedTypeName($rType);
-            if ($type === null) {
-                continue;
-            }
-
-            if ($this->isNamedObjectType($rType)) {
+            if (!$types[$i]->isBuiltin()) {
+                $type = $types[$i]->getName();
                 if (is_subclass_of($type, ArgumentResolvable::class)) {
                     $arguments[$i] = $type::argumentResolve($this->container);
                     $resolved[$i] = true;
@@ -262,18 +231,13 @@ class ArgumentsBinder implements ArgumentsBinderInterface
             }
         }
 
-        $arguments = array_map(
-            static fn (mixed $argument): mixed => $argument === $unresolved ? null : $argument,
-            $arguments
-        );
-
         if (count($resolved) === $numOfParameters) {
             $resolvedEvent = new ActionArgumentsResolved($this, $rMethod, $arguments);
             $this->eventDispatcher->dispatch($resolvedEvent);
             return $resolvedEvent->arguments;
         }
 
-        $collected = $this->collectScalarCandidates($rParameters, $arguments, $resolved);
+        $collected = $this->collectScalarCandidates($rParameters, $types, $arguments, $resolved);
         $validation = $this->validator->beginValidate($collected['source']);
 
         foreach ($rParameters as $i => $rParameter) {
@@ -281,26 +245,25 @@ class ArgumentsBinder implements ArgumentsBinderInterface
                 continue;
             }
 
-            $rType = $rParameter->getType();
-            if ($this->isNamedObjectType($rType)) {
+            if (!$types[$i]->isBuiltin()) {
                 continue;
             }
 
             $name = $rParameter->getName();
-            if (array_key_exists($name, $collected['values']) && $collected['values'][$name] !== null) {
-                $value = $this->validateResolvedScalar($rParameter, $validation, $collected['values'][$name]);
-                $arguments[$i] = $value;
-                $resolved[$i] = true;
-                continue;
-            }
-
-            if ($rParameter->isDefaultValueAvailable()) {
+            $value = $collected['values'][$name] ?? null;
+            if ($value === null && $rParameter->isDefaultValueAvailable()) {
                 $arguments[$i] = $rParameter->getDefaultValue();
                 $resolved[$i] = true;
                 continue;
             }
 
-            $this->validateMissingScalar($rParameter, $validation);
+            $validation->targetType = $types[$i]->getName();
+            if ($value === null) {
+                $this->validateMissingScalar($rParameter, $validation);
+            } else {
+                $arguments[$i] = $this->validateResolvedScalar($rParameter, $validation, $value);
+                $resolved[$i] = true;
+            }
         }
 
         $this->validator->endValidate($validation);

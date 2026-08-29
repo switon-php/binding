@@ -28,6 +28,7 @@ class ObjectResolver implements ObjectResolverInterface
     /** @var array<class-string, class-string|false> */
     protected array $resolvers = [];
 
+    /** @phpstan-assert-if-true class-string $type */
     public function hasResolver(string $type): bool
     {
         if (interface_exists($type) || !class_exists($type)) {
@@ -44,6 +45,10 @@ class ObjectResolver implements ObjectResolverInterface
         }
 
         $resolverClass = $this->resolveCachedResolverClass($type);
+        if ($resolverClass === false) {
+            return null;
+        }
+
         $resolver = $this->container->get($resolverClass);
         if (!$resolver instanceof ValueResolverInterface) {
             RuntimeException::raise(
@@ -68,10 +73,6 @@ class ObjectResolver implements ObjectResolverInterface
             $instance = Attributes::first($rClass, ResolvedByAttribute::class);
 
             if ($instance !== null) {
-                if (!$instance instanceof ResolvedByAttribute) {
-                    RuntimeException::raise('Invalid #[ResolvedBy] on "{type}".', ['type' => $type]);
-                }
-
                 $resolver = $instance->getResolver();
                 if (!class_exists($resolver)) {
                     RuntimeException::raise(

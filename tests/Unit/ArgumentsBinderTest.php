@@ -28,6 +28,8 @@ use Switon\Validating\Exception\ValidateFailedException;
 use Switon\Validating\Validation;
 use Switon\Validating\ValidatorInterface;
 use ReflectionParameter;
+use Countable;
+use Iterator;
 
 class ArgumentsBinderTest extends TestCase
 {
@@ -343,6 +345,19 @@ class ArgumentsBinderTest extends TestCase
         );
 
         self::assertSame(['docs', false, '', []], $resolved);
+    }
+
+    public function testIntersectionRejectedBeforeResolvingArguments(): void
+    {
+        $action = new class () {
+            public function handle(Iterator&Countable $items): void
+            {
+            }
+        };
+
+        $this->expectException(UnsupportedParameterTypeException::class);
+        $this->expectExceptionMessage('items');
+        $this->createBinder()->resolve(new ReflectionMethod($action, 'handle'));
     }
 
     public function testResolveThrowsOnUnsupportedUnionType(): void
