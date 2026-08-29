@@ -6,7 +6,11 @@ namespace Switon\Binding\Tests\Unit;
 
 use ReflectionProperty;
 use Switon\Binding\Exception\InputBindingNestingDepthExceededException;
+use Switon\Binding\Exception\UnsupportedParameterTypeException;
 use Switon\Binding\InputBinder;
+use Switon\Binding\Tests\Unit\Fixtures\BindingConversionFixture;
+use Switon\Binding\Tests\Unit\Fixtures\BindingGroupFixture;
+use Switon\Binding\Tests\Unit\Fixtures\BindingUnionFixture;
 use Switon\Binding\Tests\TestCase;
 use Switon\Binding\Tests\Unit\Fixtures\BindingDateInputFixture;
 use Switon\Binding\Tests\Unit\Fixtures\BindingDateIntInputFixture;
@@ -20,6 +24,7 @@ use Switon\Binding\Tests\Unit\Fixtures\BindingNullNormalizedFixture;
 use Switon\Binding\Tests\Unit\Fixtures\BindingRequiredListFixture;
 use Switon\Binding\Tests\Unit\Fixtures\BindingSlugRequiredFixture;
 use Switon\Binding\Tests\Unit\Fixtures\BindingTagsInputFixture;
+use Switon\Binding\Tests\Unit\Fixtures\BindingTrustedDefaultsFixture;
 use Switon\Binding\Tests\Unit\Fixtures\BindingUpperTitleFixture;
 use Switon\Core\MakerInterface;
 use Switon\Validating\Attribute\ArrayOf;
@@ -44,6 +49,61 @@ class InputBinderTest extends TestCase
                 $this->maker = $maker;
             }
         };
+    }
+
+    public function testExplicitTypeConvertsBeforeAssignment(): void
+    {
+        $binder = $this->container->make(InputBinder::class);
+        $input = $binder->bind(BindingConversionFixture::class, ['age' => '18', 'enabled' => 'N', 'flag' => 'yes']);
+
+        self::assertSame(18, $input->age);
+        self::assertFalse($input->enabled);
+        self::assertSame(1, $input->flag);
+    }
+
+    public function testInvalidTypedValuesProduceOneFieldErrorMap(): void
+    {
+        $binder = $this->container->make(InputBinder::class);
+        try {
+            $binder->bind(BindingConversionFixture::class, ['age' => 'bad', 'enabled' => 'yes', 'flag' => '2']);
+            self::fail('Expected all three conversions to fail.');
+        } catch (ValidateFailedException $e) {
+            self::assertSame(['age', 'enabled', 'flag'], array_keys($e->getErrors()));
+        }
+    }
+
+    public function testUnionPropertyReportsItsDeclaration(): void
+    {
+        $this->expectException(UnsupportedParameterTypeException::class);
+        $this->expectExceptionMessage('BindingUnionFixture::$id');
+        $this->container->make(InputBinder::class)->bind(BindingUnionFixture::class, ['id' => 1]);
+    }
+
+    public function testDeclaredDefaultsCanFallOutsideTheExternalInputRules(): void
+    {
+        $binder = $this->container->make(InputBinder::class);
+        foreach ([[], ['limit' => null, 'name' => null], ['limit' => '', 'name' => '']] as $source) {
+            $input = $binder->bind(BindingTrustedDefaultsFixture::class, $source);
+            self::assertSame(0, $input->limit);
+            self::assertSame('', $input->name);
+        }
+
+        $input = $binder->bind(BindingTrustedDefaultsFixture::class, ['limit' => '25', 'name' => ' Ada ']);
+        self::assertSame(25, $input->limit);
+        self::assertSame('Ada', $input->name);
+    }
+
+    public function testSubmittedZeroAndWhitespaceStillRunConstraints(): void
+    {
+        $binder = $this->container->make(InputBinder::class);
+        foreach ([0, '0', false] as $limit) {
+            try {
+                $binder->bind(BindingTrustedDefaultsFixture::class, ['limit' => $limit, 'name' => '   ']);
+                self::fail('Expected both submitted fields to fail validation.');
+            } catch (ValidateFailedException $e) {
+                self::assertSame(['limit', 'name'], array_keys($e->getErrors()));
+            }
+        }
     }
 
     public function testBindTreatsNullAsMissingAndKeepsDefaultValue(): void
@@ -199,17 +259,50 @@ class InputBinderTest extends TestCase
         self::assertSame([], $input->labels);
     }
 
-    public function testBindPopulatesStringArrayItemsAndPreservesNullEntries(): void
+    public function testArrayOfRejectsNullElementsAtTheirOriginalIndexes(): void
     {
-        $validator = $this->container->get(ValidatorInterface::class);
-        $binder = $this->createBinder($validator);
+        $binder = $this->container->make(InputBinder::class);
+        try {
+            $binder->bind(BindingInputFixtures::class, [
+                'nested' => ['value' => 'nested'],
+                'labels' => [null, 'alpha'],
+                'looseNestedList' => [['value' => 'first'], null],
+                'scores' => [9, 10, null],
+            ]);
+            self::fail('Expected an error for each null item.');
+        } catch (ValidateFailedException $e) {
+            self::assertSame(['labels.0', 'looseNestedList.1', 'scores.2'], array_keys($e->getErrors()));
+        }
+    }
 
-        $input = $binder->bind(BindingInputFixtures::class, [
-            'nested' => ['value' => 'nested'],
-            'labels' => [null, 'alpha'],
+    public function testNestedComparisonsUseRawSiblingsAndRestoreParentScope(): void
+    {
+        $binder = $this->container->make(InputBinder::class);
+        $input = $binder->bind(BindingGroupFixture::class, [
+            'pair' => ['code' => ' A ', 'repeat' => ' A '],
+            'items' => [['code' => 'B', 'repeat' => 'B'], ['code' => 'C', 'repeat' => 'C']],
+            'code' => 'parent',
+            'repeat' => 'parent',
         ]);
+        self::assertSame('A', $input->pair->code);
+        self::assertSame('C', $input->items[1]->repeat);
+        self::assertSame('parent', $input->repeat);
+    }
 
-        self::assertSame([null, 'alpha'], $input->labels);
+    public function testNestedComparisonsCannotMatchAParentFieldInstead(): void
+    {
+        $binder = $this->container->make(InputBinder::class);
+        try {
+            $binder->bind(BindingGroupFixture::class, [
+                'code' => 'parent',
+                'repeat' => 'parent',
+                'pair' => ['code' => 'A', 'repeat' => 'parent'],
+                'items' => [['code' => 'B', 'repeat' => 'parent']],
+            ]);
+            self::fail('Expected errors at the nested paths.');
+        } catch (ValidateFailedException $e) {
+            self::assertSame(['pair.repeat', 'items.0.repeat'], array_keys($e->getErrors()));
+        }
     }
 
     public function testBindRejectsNonArrayValueForArrayOfProperty(): void

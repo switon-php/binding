@@ -11,6 +11,7 @@ use ReflectionProperty;
 use ReflectionType;
 use ReflectionUnionType;
 use Switon\Binding\Exception\InputBindingNestingDepthExceededException;
+use Switon\Binding\Exception\UnsupportedParameterTypeException;
 use Switon\Core\Attribute\Autowired;
 use Switon\Core\Attributes;
 use Switon\Core\MakerInterface;
@@ -80,6 +81,10 @@ class InputBinder implements InputBinderInterface
             }
 
             $normalizer = $this->maker->make($attributeClass, $attribute->getArguments());
+            if (!method_exists($normalizer, 'normalizeInput')) {
+                continue;
+            }
+
             $value = $normalizer->normalizeInput($property, $value);
         }
 
@@ -114,7 +119,6 @@ class InputBinder implements InputBinderInterface
 
         $rClass = new ReflectionClass($type);
         $input = $this->maker->make($type);
-        $validation->sourceClass = $type;
 
         foreach ($rClass->getProperties(ReflectionProperty::IS_PUBLIC) as $rProperty) {
             $field = $rProperty->getName();
@@ -124,17 +128,26 @@ class InputBinder implements InputBinderInterface
                 continue;
             }
 
+            // Nested objects share the error map. Each rule sees the raw siblings at its own level.
+            $validation->source = $data;
             $validation->sourceClass = $type;
             $validation->field = $fullPath;
             $validation->value = $data[$field] ?? null;
 
             $rType = $rProperty->getType();
+            if ($rType !== null && !$rType instanceof ReflectionNamedType) {
+                UnsupportedParameterTypeException::raise(
+                    'Unsupported property type for "{class}::${field}": only named types are supported.',
+                    ['class' => $type, 'field' => $field]
+                );
+            }
             $validation->targetType = $rType?->getName();
             $hasDefaultValue = $rProperty->hasDefaultValue();
             $isNullable = $rType === null || $rType->allowsNull();
             $hasExplicitRequired = Attributes::has($rProperty, Required::class);
 
             $fieldExists = array_key_exists($field, $data);
+            // Test raw input before normalization. A trusted default may lie outside the input range.
             $shouldUseDefault = $fieldExists && $hasDefaultValue && ($validation->value === null || $validation->value === '');
 
             if (Attributes::has($rProperty, ArrayOf::class)) {
@@ -170,8 +183,7 @@ class InputBinder implements InputBinderInterface
                 continue;
             }
 
-            if ($rType && !$rType->isBuiltin() && $this->shouldPopulateNested($rType->getName())) {
-                $nestedType = $rType->getName();
+            if ($rType && !$rType->isBuiltin() && $this->shouldPopulateNested($nestedType = $rType->getName())) {
                 $nestedData = $data[$field] ?? null;
 
                 if ($nestedData === null && $isNullable) {
@@ -217,25 +229,31 @@ class InputBinder implements InputBinderInterface
                     continue;
                 }
 
-                if (Attributes::has($rProperty, Date::class)) {
-                    $dateAttribute = $rProperty->getAttributes(Date::class, ReflectionAttribute::IS_INSTANCEOF)[0] ?? null;
-                    $validation->validate(
-                        $dateAttribute ? $this->maker->make($dateAttribute->getName(), $dateAttribute->getArguments()) : new Date()
-                    );
-                } else {
-                    $validation->validate(new Type($validation->targetType));
+                // Date owns conversion for date fields. Otherwise prefer the property's explicit Type.
+                $conversion = $rProperty->getAttributes(Date::class, ReflectionAttribute::IS_INSTANCEOF)[0]
+                    ?? $rProperty->getAttributes(Type::class, ReflectionAttribute::IS_INSTANCEOF)[0]
+                    ?? null;
+                if ($conversion !== null) {
+                    $validation->validate($this->maker->make($conversion->getName(), $conversion->getArguments()));
+                } elseif ($rType !== null) {
+                    $validation->validate(new Type($rType->getName()));
                 }
 
                 foreach ($rProperty->getAttributes(ConstraintInterface::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
-                    /** @var ConstraintInterface $constraint */
-                    $constraint = $this->maker->make($attribute->getName(), $attribute->getArguments());
-                    if ($constraint instanceof Required || $constraint instanceof Type || $constraint instanceof Date) {
+                    if ($validation->hasError($fullPath)) {
+                        break;
+                    }
+                    $name = $attribute->getName();
+                    if (is_a($name, Required::class, true) || is_a($name, Type::class, true) || is_a($name, Date::class, true)) {
                         continue;
                     }
-                    $validation->validate($constraint);
+                    $validation->validate($this->maker->make($name, $attribute->getArguments()));
                 }
 
-                $input->$field = $validation->value;
+                // Keep collecting field errors instead of assigning an unconverted value to a typed property.
+                if (!$validation->hasError($fullPath)) {
+                    $input->$field = $validation->value;
+                }
                 continue;
             }
 
@@ -301,6 +319,7 @@ class InputBinder implements InputBinderInterface
         return false;
     }
 
+    /** @phpstan-assert-if-true class-string $type */
     protected function shouldPopulateNested(string $type): bool
     {
         if (!class_exists($type)) {
@@ -379,7 +398,9 @@ class InputBinder implements InputBinderInterface
             $itemPath = $path . '.' . $index;
 
             if ($value === null) {
-                $result[$index] = null;
+                $validation->field = $itemPath;
+                $validation->value = null;
+                $validation->validate(new Required());
                 continue;
             }
 

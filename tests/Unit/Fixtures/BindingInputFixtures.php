@@ -9,8 +9,11 @@ use ReflectionProperty;
 use Switon\Core\Attribute\Autowired;
 use Switon\Validating\Attribute\ArrayOf;
 use Switon\Validating\Attribute\Date;
+use Switon\Validating\Attribute\EqualTo;
 use Switon\Validating\Attribute\NotEmpty;
+use Switon\Validating\Attribute\Range;
 use Switon\Validating\Attribute\Required;
+use Switon\Validating\Attribute\Trim;
 use Switon\Validating\Attribute\Type;
 
 class BindingInputFixtures
@@ -48,6 +51,15 @@ class BindingInputFixtures
 class BindingNestedInput
 {
     public string $value = 'default-nested';
+}
+
+class BindingTrustedDefaultsFixture
+{
+    #[Range(1, 100)]
+    public int $limit = 0;
+
+    #[Trim, NotEmpty]
+    public string $name = '';
 }
 
 class BindingTagsInputFixture
@@ -171,4 +183,42 @@ class BindingArrayConstructedInputFixture
     public string $name = '';
 
     public ?BindingArrayConstructedBag $extra = null;
+}
+
+class BindingConversionFixture
+{
+    public int $age;
+
+    #[Type('bool', true: ['Y'], false: ['N'])]
+    public bool $enabled;
+
+    #[Type('bit')]
+    public int $flag = 0;
+}
+
+class BindingUnionFixture
+{
+    public int|string $id;
+}
+
+class BindingPairFixture
+{
+    #[Trim]
+    public string $code;
+
+    #[EqualTo('code')]
+    public string $repeat;
+}
+
+class BindingGroupFixture
+{
+    public BindingPairFixture $pair;
+
+    #[ArrayOf(BindingPairFixture::class)]
+    public array $items = [];
+
+    public string $code;
+
+    #[EqualTo('code')]
+    public string $repeat;
 }
