@@ -8,12 +8,11 @@ use ReflectionMethod;
 use Switon\Core\Attribute\AiEntry;
 
 /**
- * Defines contract for binding method arguments before invocation.
+ * Build positional arguments for a reflected method before invocation.
  *
- * Listeners may prefill final values by name or index, including null. Objects use
- * ArgumentResolvable, then a type-owned resolver, then container lookup. A scalar null
- * requests fallback. A claimed object type never falls back to the container.
- * Methods without parameters return an empty list without dispatching events.
+ * Objects use `ArgumentResolvable`, then a type-owned resolver, then container lookup.
+ * A claimed object type never falls back to the container. For scalar parameters,
+ * a null resolver result selects the declared default before validation.
  *
  * Road-signs:
  * - argument overrides: ActionArgumentsResolving
@@ -33,9 +32,9 @@ use Switon\Core\Attribute\AiEntry;
 interface ArgumentsBinderInterface
 {
     /**
-     * Resolves invocation arguments for a reflected method.
-     *
-     * @param ReflectionMethod $rMethod Method to resolve
+     * Parameterless methods return `[]` without events. Otherwise, `ActionArgumentsResolving`
+     * may supply final values, including null. Names win over positions and supplied
+     * values bypass validation. Edits in `ActionArgumentsResolved` are returned as supplied.
      *
      * @return array<int, mixed> Resolved arguments in parameter order
      *
