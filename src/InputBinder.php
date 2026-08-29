@@ -93,6 +93,7 @@ class InputBinder implements InputBinderInterface
      * Populates one typed input object and validates fields at the current level.
      *
      * @template TInput of object
+     *
      * @param class-string<TInput> $type Input class name
      * @param array<string, mixed> $data Source data for current object
      * @param Validation $validation Shared validation context

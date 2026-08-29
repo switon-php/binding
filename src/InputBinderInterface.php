@@ -40,6 +40,7 @@ interface InputBinderInterface
      * Supplied 0, '0' and false still go through conversion and constraints.
      *
      * @template TInput of object
+     *
      * @param class-string<TInput> $type Input class name
      * @param array<string, mixed> $source Input source data
      *
