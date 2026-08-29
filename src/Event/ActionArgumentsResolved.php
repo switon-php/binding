@@ -11,7 +11,8 @@ use Switon\Eventing\Attribute\EventLevel;
 use Switon\Eventing\Severity;
 
 /**
- * Argument-binding completion event.
+ * Inspect or adjust the positional list after successful argument resolution.
+ * The binder returns the edited list without a second validation pass.
  *
  * Log category: <code>switon.binding.action.arguments.resolved</code>
  *

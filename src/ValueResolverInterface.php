@@ -11,7 +11,7 @@ use ReflectionParameter;
  *
  * Use when a value object class declares <code>#[ResolvedBy(...)]</code> and should be populated by one resolver.
  *
- * Guidance: Return <code>null</code> only when the resolver does not handle the parameter.
+ * A selected builder owns the result. Return null only for a nullable parameter.
  *
  * @see \Switon\Binding\Attribute\ResolvedBy
  * @see \Switon\Binding\ObjectResolver::resolve()
@@ -24,7 +24,7 @@ interface ValueResolverInterface
      * @param ReflectionParameter $parameter Reflected parameter metadata
      * @param string $type Resolved class-string type (named type only)
      *
-     * @return mixed Return null when this resolver does not handle the parameter
+     * @return mixed Final argument value. The binder does not retry through the container.
      */
     public function resolve(ReflectionParameter $parameter, string $type): mixed;
 }

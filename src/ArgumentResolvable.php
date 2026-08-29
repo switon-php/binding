@@ -13,12 +13,7 @@ use Psr\Container\ContainerInterface;
  *
  * Guidance: Use this for object construction hooks, not for general transport parsing.
  *
- * Road-signs:
- * - action parameters
- * - self-resolve
- * - ResolvedBy
- * - object resolver chain
- * - container fallback
+ * The binder uses this result directly, before checking for a ResolvedBy attribute.
  *
  * @see \Switon\Binding\ArgumentsBinder::resolve()
  * @see \Switon\Binding\Attribute\ResolvedBy

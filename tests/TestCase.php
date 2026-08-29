@@ -18,6 +18,7 @@ use Switon\Di\ServiceProvider as DiServiceProvider;
 use Switon\Testing\Mock\StubTranslator;
 use Switon\Validating\Validator;
 use Switon\Validating\ValidatorInterface;
+use ReflectionClass;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -28,7 +29,7 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
-        $validatorTemplateDir = dirname((new \ReflectionClass(Validator::class))->getFileName()) . '/Templates';
+        $validatorTemplateDir = dirname((new ReflectionClass(Validator::class))->getFileName()) . '/Templates';
 
         $pathAlias = new PathAlias();
         $pathAlias->set('@switon.validator.resources', $validatorTemplateDir);

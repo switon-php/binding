@@ -1,18 +1,13 @@
 # Binding Package {#binding-package}
 
-`switon/binding` builds **method argument lists** from input, type-owned rules, and container state. Typed request objects are hydrated through the same binding layer.
-
-**Key features:**
-
-- **Type-owned resolution:** `#[ResolvedBy(...)]` pins one construction rule on the concrete type, not on each parameter.
-- **Cross-package example:** `Switon\Orm\Page` is the clearest reference value type for `#[ResolvedBy(...)]`.
-- **Action arguments:** `ArgumentsBinderInterface` resolves one `ReflectionMethod` to one positional argument list.
-- **Typed input:** `InputBinderInterface` hydrates typed input objects from array payloads.
-- **Self-building values:** `ArgumentResolvable` lets a value type participate in its own construction.
+| Starting point | Entry point | Result |
+| --- | --- | --- |
+| An array and an input class | `Switon\Binding\InputBinderInterface::bind()` | A populated object |
+| A reflected action or command | `Switon\Binding\ArgumentsBinderInterface::resolve()` | Arguments in parameter order |
 
 ## Installation {#installation}
 
-**Requirements:** PHP 8.3+
+Requires PHP 8.3 or later.
 
 ```bash
 composer require switon/binding
@@ -22,143 +17,133 @@ composer require switon/binding
 
 ### Bind Action Arguments {#bind-action-arguments}
 
-Inject `ArgumentsBinderInterface`, resolve arguments, then pass them to `InvokerInterface`.
-This example intentionally uses `Switon\Orm\Page` plus `switon/invoker` to show the seam around binding; they are companion packages, not dependencies of `switon/binding` itself.
+A dispatcher that already knows its controller and action can pass the resolved list to [Invoker](https://github.com/switon-php/invoker/blob/main/docs/README.md). The example assumes both services are injected and the application supplies its input source.
 
 ```php
-use ReflectionMethod;
-use Switon\Binding\ArgumentsBinderInterface;
-use Switon\Core\Attribute\Autowired;
-use Switon\Orm\Page;
-use Switon\Invoking\InvokerInterface;
-
-class ExampleController
-{
-    public function indexAction(Page $page): void
-    {
-    }
-}
-
-class Dispatcher
-{
-    #[Autowired] protected ArgumentsBinderInterface $argumentsBinder;
-    #[Autowired] protected InvokerInterface $invoker;
-
-    public function dispatch(object $controller, string $action): mixed
-    {
-        $method = new ReflectionMethod($controller, $action);
-        $arguments = $this->argumentsBinder->resolve($method);
-
-        return $this->invoker->invoke([$controller, $action], $arguments);
-    }
-}
+$method = new \ReflectionMethod($controller, $action);
+$arguments = $argumentsBinder->resolve($method);
+$result = $invoker->invoke([$controller, $action], $arguments);
 ```
 
-- **Binding** chooses where each value comes from.
-- **Invoker** performs the final call.
-- **`Switon\Orm\Page`** is the clearest cross-package example of type-owned resolution.
+For a method with parameters, the binder checks that each parameter has a named type, then follows this order.
+
+1. `ActionArgumentsResolving` listeners can supply final values by name or index. A name wins if both are set. Supplied values skip normal resolution and validation.
+2. Object types implementing `ArgumentResolvable` build themselves. Otherwise the binder checks for a [type resolver](#resolvedby), then consults the container if none applies.
+3. The scalar resolver supplies candidates. A missing candidate uses a declared parameter default or goes through required checks. Supplied candidates undergo conversion and validation.
+4. `ActionArgumentsResolved` listeners can adjust the completed list. A parameterless method returns `[]` without either event.
 
 ## Core Concepts {#core-concepts}
 
 ### `#[ResolvedBy]` {#resolvedby}
 
-Use `#[ResolvedBy(...)]` when one concrete type should always build the same way.
-
-- Put the attribute on the **class**, not on each parameter.
-- **`Switon\Orm\Page`** is the smallest real package example in the Switon docs.
-- **`ArgumentResolvable`** is the same idea when the value type owns the rule.
-- Copy the `Page` shape for your own types when one concrete value type should always resolve the same way. The sketch below uses a local `UserPage` example so the rule stays obvious without depending on ORM internals.
+A recurring value such as a page size can own one construction rule across actions. Put the attribute on the concrete class. Switon also searches its parent classes.
 
 ```php
+namespace App;
+
+use ReflectionParameter;
 use Switon\Binding\Attribute\ResolvedBy;
 use Switon\Binding\ValueResolverInterface;
 use Switon\Core\Attribute\Autowired;
 use Switon\Core\InputInterface;
-use ReflectionParameter;
 
-#[ResolvedBy(UserPageResolver::class)]
-class UserPage
+#[ResolvedBy(PageSizeResolver::class)]
+final class PageSize
 {
-    public static function of(int $page, int $limit = 10): static
+    public function __construct(public readonly int $limit)
     {
-        // real class body omitted
     }
 }
 
-final class UserPageResolver implements ValueResolverInterface
+final class PageSizeResolver implements ValueResolverInterface
 {
     #[Autowired] protected InputInterface $input;
 
-    public function resolve(ReflectionParameter $parameter, string $type): mixed
+    public function resolve(ReflectionParameter $parameter, string $type): PageSize
     {
-        return UserPage::of(
-            (int)$this->input->get('page', 1),
-            (int)$this->input->get('size', 10),
-        );
+        $size = (int)$this->input->get('size', 20);
+        return new PageSize(max(1, min(100, $size)));
     }
 }
 ```
 
-The resolver reads `page` and `size` from input, builds the value, and applies its own limit rules.
+An action declaring `indexAction(PageSize $size)` receives a finished object. This example clamps the input. Use `Range` on a typed property when an out-of-range choice should produce a field error instead.
 
 ### Container Values {#container-values}
 
-Interface-typed parameters and other unresolved objects fall through to the **container**.
+The built-in object resolver looks for `#[ResolvedBy]` on classes. Interface dependencies normally go to the container. If an object resolver claims a type, its result is final. A null result is accepted for a nullable parameter and raises an exception for a required one.
 
 ### Scalar Input {#scalar-input}
 
-Scalar parameters come from `Switon\Core\InputInterface`.
+`ScalarResolver` asks `Switon\Core\InputInterface` for the exact name, then its snake_case form. An array supplied for a non-array parameter contributes its last element. With positional input, unbound parameters can take remaining tokens. See [CLI trailing arguments](faq.md#double-dash-trailing).
 
-- Exact **parameter name** matches first.
-- **`snake_case`** is the next lookup key.
-- Values then follow the active input source’s normal reading rules.
-- Binding continues through **defaults** when nothing is resolved.
+Named boolean inputs use flag semantics. A present flag without a value means true. Nonempty text is true for `1`, `yes`, `on` and `true`, ignoring case. Other nonempty text becomes false. The scalar resolver performs this step before the parameter's `Type` constraint.
 
 ### Typed Input {#typed-input}
 
-Use `#[RequestBody]`, `#[RequestQuery]`, or `#[RequestData]` when one class should bind directly from request data.
+In HTTP, `#[RequestBody]`, `#[RequestQuery]` and `#[RequestData]` select the source array. Outside HTTP, call `$binder->bind(InputClass::class, $data)` directly.
+
+For a normal input class, Binding visits public properties, skips `#[Autowired]` dependencies and ignores extra keys. A scalar property with supplied data goes through input normalization, conversion and then its remaining constraints. `Date` handles date conversion. Otherwise an explicit `Type` takes precedence over the PHP type.
 
 ```php
-use Switon\Http\Attribute\RequestBody;
+use Switon\Validating\Attribute\Type;
 
-#[RequestBody]
-class CreateUserInput
+final class OptionsInput
 {
-    public string $name;
-    public ?string $email = null;
+    #[Type('bool', true: ['Y'], false: ['N'])]
+    public bool $enabled;
 }
 
-class UserController
+$options = $binder->bind(OptionsInput::class, ['enabled' => 'N']);
+// $options->enabled is false.
+```
+
+The conversion result must fit the PHP property. Failed fields are skipped during assignment so other errors can be collected. Catch `Switon\Validating\Exception\ValidateFailedException` and use `getErrors()` for paths such as `items.0.name`.
+
+Nested input classes are populated recursively. `#[ArrayOf(ItemInput::class)]` binds each object in a list. Null elements fail at their original index, even when the array property itself is nullable. An explicit empty list keeps a declared `[]` default, including when `minItems` is positive.
+
+Inside a nested object, `EqualTo('code')` reads that object's original `code` value. In a list, each item has its own comparison scope. The error still uses the full path, such as `items.1.repeat`.
+
+A class with a constructor accepting an array or iterable first and only optional parameters after it receives the entire array directly. That constructor owns its own validation.
+
+### Can a default fall outside the allowed range? {#trusted-defaults}
+
+Yes. Suppose the application uses `0` to mean "use the server's own limit", while callers may request 1 to 100 items.
+
+```php
+use Switon\Validating\Attribute\Range;
+
+final class ListInput
 {
-    public function createAction(CreateUserInput $input): array
-    {
-        return ['name' => $input->name, 'email' => $input->email];
-    }
+    #[Range(1, 100)]
+    public int $limit = 0;
 }
 ```
 
-- **`#[RequestBody]`** is the usual default for write actions.
-- Use the other two only when the **source boundary** must be explicit.
+With `Switon\Binding\InputBinderInterface` injected as `$binder`, compare `$binder->bind(ListInput::class, [])` with `$binder->bind(ListInput::class, ['limit' => 0])`.
+
+| Raw input for `limit` | Result |
+| --- | --- |
+| Missing, `null` or `''` | Keeps the trusted PHP default `0`. No constraints run. |
+| `0`, `'0'` or `false` | Converts to integer zero and fails `Range`. |
+| `'25'` | Converts to integer `25` and passes. |
+| `101` | Fails `Range`. |
+
+This decision happens before normalization for scalar properties with a declared default. Whitespace is supplied input. If `Trim` turns it into `''`, a following `NotEmpty` can still reject it.
+
+To require a limit, remove `= 0` from the non-nullable property. See [how the declaration evolves](design.md#progressive-constraints).
 
 ### Option Discovery {#option-discovery}
 
-Run:
-
-```bash
-bash bin/console config:options 'Switon\Binding\ScalarResolverInterface'
-bash bin/console config:options 'Switon\Binding\ObjectResolverInterface'
-```
+Use `ScalarResolverInterface` to change scalar sourcing across the application. Use `ObjectResolverInterface` for an application-wide object policy. For one class, prefer `#[ResolvedBy]`.
 
 ## Keep in Mind {#keep-in-mind}
 
-- Put `#[ResolvedBy]` on the **class**; do not attach it to a parameter.
-- Interface-typed parameters still resolve through the **container** when no type-owned rule applies.
-- Scalar parameters use `InputInterface` with **exact name** and **`snake_case`** fallback.
-- Binding stops at the **argument list**; `InvokerInterface` performs the call.
+- A readonly constructor-built value and a writable property-based input have different construction paths. Use writable properties for automatic assignment.
+- The root object counts toward the ten-level nesting limit. A deeper object raises `InputBindingNestingDepthExceededException`.
 
 ## Next {#next}
 
-- **After binding, run the callable:** [Invoker Package](https://github.com/switon-php/invoker/blob/main/docs/README.md)
-- **HTTP payloads into typed input:** [HTTP typed input binding](https://github.com/switon-php/http/blob/main/docs/typed-input-binding.md#typed-input-binding)
-- **FAQ:** [FAQ](faq.md#binding-faq)
-- **Design:** [Design Rationale](design.md#design-rationale)
+- [Troubleshoot missing values and CLI input](faq.md#troubleshooting)
+- [Why binding and invocation are separate](design.md#separate-invoker)
+- [Validation rules](https://github.com/switon-php/validation/blob/main/docs/README.md#built-in-constraints)

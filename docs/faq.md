@@ -30,41 +30,55 @@ Note: **`#[ShortOption]`** belongs to the **CLI option parser**, not `switon/bin
 
 Use it when one resolver already has an **array payload** and needs a shared engine for **typed input hydration**.
 
+### Why did an empty string pass `NotEmpty`? {#empty-default}
+
+For `#[NotEmpty] public string $name = '';`, a missing key, `null` and `''` all select the trusted default. To require nonblank text, use `#[Trim, NotEmpty] public string $name;` without a default. See [scalar defaults](README.md#trusted-defaults).
+
+### Is a nullable property with `#[Required]` useful? {#nullable-required}
+
+For a scalar DTO property declared as `#[Required] public ?string $name;`, omitting the key yields null. Explicitly supplying null triggers the rule. A declared PHP default takes priority over both. For ordinary required input, use `public string $name;`. For an optional value, use `public ?string $name = null;`.
+
+A nullable **method parameter** with `#[Required]` and no default rejects missing input. This distinction matters when moving a parameter into a DTO.
+
+### Why does a null list element fail? {#null-items}
+
+`#[ArrayOf('int')]` requires each supplied item to be non-null. A nullable array property can be omitted, but `[1, null]` produces an error at index 1. Earlier versions preserved null elements. Remove any placeholders before binding if they represent absent items.
+
 ## Builders and Resolvers {#builders-and-resolvers}
 
 ### When should I use `#[ResolvedBy]`? {#when-resolvedby}
 
-Use it when **one concrete type** should always construct the **same way**.
+Use it when several actions need the same input-to-object conversion. The resolver comes from the container and receives the reflected parameter and requested class.
 
-### Why do the examples use `Page`? {#why-page}
+### Why use `Page` as an example? {#why-page}
 
-Because `Switon\Orm\Page` is the simplest real Switon type that shows the pattern: **one stable rule lives on the type**. It is a companion-package example, not a class defined inside `switon/binding`. If your type has that kind of rule, `#[ResolvedBy]` is usually the right place for it.
+`Switon\Orm\Page` declares `#[ResolvedBy(PageResolver::class)]`. Its resolver reads `page` and `size` and enforces the pagination depth limit. An action can request `Page` without repeating that policy.
 
-### How do I copy the `Page` pattern for my own type? {#copy-page-pattern}
+### How do I apply this to my own type? {#copy-page-pattern}
 
-Put `#[ResolvedBy(...)]` on the class, implement `ValueResolverInterface`, read needed input or services in that resolver, then return the finished value object.
+See the complete [PageSize resolver](README.md#resolvedby). Keep the attribute on the class and implement `ValueResolverInterface` on its resolver.
 
 ### When should I let the type build itself? {#when-argumentresolvable}
 
-Use **`ArgumentResolvable`** when the construction rule belongs to the **value type** itself.
+Implement `ArgumentResolvable::argumentResolve()` when the type can construct itself from the container alone. That path takes precedence over `#[ResolvedBy]`.
 
-### Why is my object parameter coming from the container instead of my builder? {#object-container}
+### Why was my object resolved from the container? {#object-container}
 
-The type-owned path did not match. **Interface** types or a missing **`#[ResolvedBy]`** fall through to **container** resolution.
+The built-in resolver searches the class and its parents for `#[ResolvedBy]`. It skips interfaces. When no resolver claims the type, the binder consults the container.
 
 ### How do I change scalar sourcing for many parameters? {#change-scalar-sourcing}
 
-Replace or extend the **default scalar policy** only when you need **one broader, app-wide** change.
+Replace `Switon\Binding\ScalarResolverInterface` for a shared policy. For a single action, an `ActionArgumentsResolving` listener can supply final values.
 
 ## Troubleshooting {#troubleshooting}
 
 ### Can my resolver return `null` as the final value? {#resolver-null}
 
-Not for the default resolver interfaces — there, **`null` means unresolved**. **`ArgumentResolvable`** may return a real final `null` when the **value type** allows it.
+A scalar resolver returning null requests fallback. An object resolver that claimed the type can return null only for a nullable parameter. It never retries through the container. A self-resolving type supplies the final value directly.
 
-### Why can’t I inject `null` by index in pre-fill hooks? {#null-by-index}
+### Can I prefill `null` by index? {#null-by-index}
 
-Index slots start as `null`, so index-based `null` looks the same as “not set”. **Use parameter names** when pre-filling `null`.
+Yes. Both `$event->arguments[0] = null;` and `$event->arguments['name'] = null;` supply a final value. A name takes priority over an index. The listener is responsible for matching the method signature.
 
 ### Why do I get “Too many positional arguments”? {#too-many-positional}
 
@@ -76,7 +90,7 @@ When input implements `PositionalInputInterface` and argv contains bare `--`, `g
 
 ### Does binding support union or intersection parameter types? {#union-intersection}
 
-No. `ArgumentsBinderInterface` supports **simple named parameter types** only.
+Use named types such as `int` or `?string`. A union or intersection on an action parameter or a bound public property raises `UnsupportedParameterTypeException`. The check runs before the resolving event, so prefilling does not bypass it. An array-accepting constructor uses a separate path.
 
 ### How should I test binding-heavy code? {#testing}
 

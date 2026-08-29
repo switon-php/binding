@@ -7,7 +7,7 @@ namespace Switon\Binding\Exception;
 use Switon\Binding\Exception as BaseException;
 
 /**
- * Use when a bound method parameter declares an unsupported reflection type.
+ * Use when a bound method parameter or input property declares an unsupported reflection type.
  *
  * @see \Switon\Binding\ArgumentsBinder
  */

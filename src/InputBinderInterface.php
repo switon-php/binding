@@ -11,24 +11,37 @@ use ReflectionProperty;
  *
  * Use when resolvers should share one typed-input binding and validation engine.
  *
- * Guidance: Treat explicit <code>null</code> values as missing fields (same semantics as entity binding).
+ * Declare constraints on typed public properties. Declared scalar defaults are trusted
+ * even outside the allowed range. ArrayOf rejects null elements. EqualTo compares
+ * the current object's raw fields.
  *
  * Road-signs:
- * - array source only
- * - public-property hydration
- * - validation happens during binding
+ * - built-in validation rules: Switon\Validating\Attribute
+ * - typed array elements: ArrayOf
+ * - cross-field comparison: EqualTo
+ * - validation fallback values: Defaults
+ * - validation failures: ValidateFailedException
  *
+ * @see \Switon\Validating\Attribute\ArrayOf
+ * @see \Switon\Validating\Attribute\EqualTo
+ * @see \Switon\Validating\Attribute\Defaults
+ * @see \Switon\Validating\Exception\ValidateFailedException
  * @see \Switon\Binding\InputBinder
  */
 interface InputBinderInterface
 {
     /**
+     * For a scalar property with a declared default, a missing key, null or an
+     * empty string selects that default before normalization and validation.
+     * Supplied 0, '0' and false still go through conversion and constraints.
+     *
      * @param class-string $type Input class name
      * @param array<string, mixed> $source Input source data
      *
-     * Explicit null values are treated as "not provided" when determining Required/type behavior.
-     *
      * @return object Bound input object
+     *
+     * @throws Exception\UnsupportedParameterTypeException For a union or intersection property.
+     * @throws \Switon\Validating\Exception\ValidateFailedException With dotted paths for nested fields.
      */
     public function bind(string $type, array $source): object;
 

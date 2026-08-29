@@ -11,7 +11,9 @@ use Switon\Eventing\Attribute\EventLevel;
 use Switon\Eventing\Severity;
 
 /**
- * Argument-binding prefill event.
+ * Supply final values by name or index, including null. A name wins over an index.
+ * Prefilled values bypass normal resolution and validation, but parameter type support
+ * is checked before this event.
  *
  * Log category: <code>switon.binding.action.arguments.resolving</code>
  *
