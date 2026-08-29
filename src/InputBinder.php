@@ -20,6 +20,7 @@ use Switon\Validating\Attribute\Date;
 use Switon\Validating\Attribute\Required;
 use Switon\Validating\Attribute\Type;
 use Switon\Validating\ConstraintInterface;
+use Switon\Validating\Exception\ValidateFailedException;
 use Switon\Validating\Validation;
 use Switon\Validating\ValidatorInterface;
 
@@ -214,7 +215,19 @@ class InputBinder implements InputBinderInterface
             }
 
             if ($fieldExists && !$shouldUseDefault) {
-                $validation->value = $this->normalizePropertyInput($rProperty, $validation->value);
+                try {
+                    $validation->value = $this->normalizePropertyInput($rProperty, $validation->value);
+                } catch (ValidateFailedException $e) {
+                    // A property normalizer only knows the local name, not its enclosing DTO or array index.
+                    $errors = $e->getErrors();
+                    if ($path === '' || !isset($errors[$field]) || isset($errors[$fullPath])) {
+                        throw $e;
+                    }
+
+                    $errors[$fullPath] = $errors[$field];
+                    unset($errors[$field]);
+                    $e::raiseForValidationFailed($errors, $e->getCode(), $e);
+                }
 
                 if ($validation->value === null) {
                     if ($isNullable) {

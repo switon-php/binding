@@ -21,6 +21,7 @@ use Switon\Binding\Tests\Unit\Fixtures\BindingNestedInput;
 use Switon\Binding\Tests\Unit\Fixtures\BindingAutowiredInputFixture;
 use Switon\Binding\Tests\Unit\Fixtures\BindingNotEmptyCodeFixture;
 use Switon\Binding\Tests\Unit\Fixtures\BindingNullNormalizedFixture;
+use Switon\Binding\Tests\Unit\Fixtures\BindingRejectingNestedFixture;
 use Switon\Binding\Tests\Unit\Fixtures\BindingRequiredListFixture;
 use Switon\Binding\Tests\Unit\Fixtures\BindingSlugRequiredFixture;
 use Switon\Binding\Tests\Unit\Fixtures\BindingTagsInputFixture;
@@ -432,6 +433,21 @@ class InputBinderTest extends TestCase
             'nested' => ['value' => 'nested'],
             'code' => 'any',
         ]);
+    }
+
+    public function testBindReportsNestedNormalizerFailureUnderFullPath(): void
+    {
+        $validator = $this->container->get(ValidatorInterface::class);
+        $binder = $this->createBinder($validator);
+
+        try {
+            $binder->bind(BindingRejectingNestedFixture::class, [
+                'nested' => ['code' => 'bad'],
+            ]);
+            self::fail('Expected validation failure.');
+        } catch (ValidateFailedException $e) {
+            self::assertSame(['nested.code' => 'rejected'], $e->getErrors());
+        }
     }
 
     public function testBindThrowsForExplicitRequiredNullableFieldWhenNullIsProvided(): void

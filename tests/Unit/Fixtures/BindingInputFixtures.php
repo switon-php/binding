@@ -15,6 +15,7 @@ use Switon\Validating\Attribute\Range;
 use Switon\Validating\Attribute\Required;
 use Switon\Validating\Attribute\Trim;
 use Switon\Validating\Attribute\Type;
+use Switon\Validating\Exception\ValidateFailedException;
 
 class BindingInputFixtures
 {
@@ -221,4 +222,29 @@ class BindingGroupFixture
 
     #[EqualTo('code')]
     public string $repeat;
+}
+
+#[Attribute(Attribute::TARGET_PROPERTY)]
+class RejectingInputFixtureNormalizer
+{
+    public function normalizeInput(ReflectionProperty $property, mixed $value): mixed
+    {
+        ValidateFailedException::raiseForValidationFailed([$property->getName() => 'rejected']);
+    }
+}
+
+class BindingRejectingNestedInput
+{
+    #[RejectingInputFixtureNormalizer]
+    public string $code = '';
+}
+
+class BindingRejectingNestedFixture
+{
+    public BindingRejectingNestedInput $nested;
+
+    public function __construct()
+    {
+        $this->nested = new BindingRejectingNestedInput();
+    }
 }
