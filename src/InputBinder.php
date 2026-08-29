@@ -40,10 +40,7 @@ class InputBinder implements InputBinderInterface
     /** Maximum nesting depth to prevent infinite recursion */
     protected const int MAX_NESTING_DEPTH = 10;
 
-    /**
-     * @param class-string $type
-     * @param array<string, mixed> $source
-     */
+    /** {@inheritDoc} */
     public function bind(string $type, array $source): object
     {
         $validation = $this->validator->beginValidate($source);
@@ -95,13 +92,14 @@ class InputBinder implements InputBinderInterface
     /**
      * Populates one typed input object and validates fields at the current level.
      *
-     * @param class-string $type Input class name
+     * @template TInput of object
+     * @param class-string<TInput> $type Input class name
      * @param array<string, mixed> $data Source data for current object
      * @param Validation $validation Shared validation context
      * @param string $path Current field path
      * @param int $depth Current nesting depth
      *
-     * @return object Populated input object
+     * @return TInput
      *
      * @throws \Switon\Binding\Exception\InputBindingNestingDepthExceededException
      */

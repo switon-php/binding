@@ -35,10 +35,11 @@ interface InputBinderInterface
      * empty string selects that default before normalization and validation.
      * Supplied 0, '0' and false still go through conversion and constraints.
      *
-     * @param class-string $type Input class name
+     * @template TInput of object
+     * @param class-string<TInput> $type Input class name
      * @param array<string, mixed> $source Input source data
      *
-     * @return object Bound input object
+     * @return TInput
      *
      * @throws Exception\UnsupportedParameterTypeException For a union or intersection property.
      * @throws \Switon\Validating\Exception\ValidateFailedException With dotted paths for nested fields.
