@@ -13,4 +13,8 @@ use Switon\Binding\Exception as BaseException;
  */
 class InputBindingNestingDepthExceededException extends BaseException
 {
+    public function getStatusCode(): int
+    {
+        return 400;
+    }
 }

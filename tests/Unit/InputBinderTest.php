@@ -165,10 +165,13 @@ class InputBinderTest extends TestCase
             $cursor = &$cursor['child'];
         }
 
-        $this->expectException(InputBindingNestingDepthExceededException::class);
-        $this->expectExceptionMessage('Input nesting depth exceeds maximum');
-
-        $binder->bind(BindingRecursiveInputFixture::class, $source);
+        try {
+            $binder->bind(BindingRecursiveInputFixture::class, $source);
+            self::fail('Expected the nesting limit to reject this input.');
+        } catch (InputBindingNestingDepthExceededException $e) {
+            self::assertSame(400, $e->getStatusCode());
+            self::assertStringContainsString('Input nesting depth exceeds maximum', $e->getMessage());
+        }
     }
 
     public function testBindThrowsWhenArrayOfMinItemsNotSatisfied(): void
