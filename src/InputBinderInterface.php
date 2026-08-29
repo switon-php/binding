@@ -16,12 +16,16 @@ use ReflectionProperty;
  * the current object's raw fields.
  *
  * Road-signs:
- * - built-in validation rules: Switon\Validating\Attribute
+ * - HTTP input classes: RequestBody / RequestQuery
+ * - integer and boolean conversion: Type
  * - typed array elements: ArrayOf
  * - cross-field comparison: EqualTo
- * - validation fallback values: Defaults
- * - validation failures: ValidateFailedException
+ * - validation defaults / errors: Defaults / ValidateFailedException
  *
+ * @see \Switon\Http\Attribute\RequestBody
+ * @see \Switon\Http\Attribute\RequestQuery
+ * @see \Switon\Validating\ValidatorInterface
+ * @see \Switon\Validating\Attribute\Type
  * @see \Switon\Validating\Attribute\ArrayOf
  * @see \Switon\Validating\Attribute\EqualTo
  * @see \Switon\Validating\Attribute\Defaults
@@ -31,6 +35,7 @@ use ReflectionProperty;
 interface InputBinderInterface
 {
     /**
+     * A non-nullable scalar input property without a default is required.
      * For a scalar property with a declared default, a missing key, null or an
      * empty string selects that default before normalization and validation.
      * Supplied 0, '0' and false still go through conversion and constraints.
