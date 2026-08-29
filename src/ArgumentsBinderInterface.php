@@ -8,7 +8,7 @@ use ReflectionMethod;
 use Switon\Core\Attribute\AiEntry;
 
 /**
- * Build positional arguments for a reflected method before invocation.
+ * Method argument binding builds the positional argument list before invocation.
  *
  * Objects use `ArgumentResolvable`, then a type-owned resolver, then container lookup.
  * A claimed object type never falls back to the container. For scalar parameters,

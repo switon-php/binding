@@ -7,11 +7,10 @@ namespace Switon\Binding;
 use ReflectionProperty;
 
 /**
- * Binds array input data into a typed input object and validates attribute constraints.
+ * Typed input binding for resolvers. Map array fields to public properties and
+ * apply input validation constraints declared on those properties.
  *
- * Use when resolvers should share one typed-input binding and validation engine.
- *
- * Declare constraints on typed public properties. Declared scalar defaults are trusted
+ * Declared scalar defaults are trusted
  * even outside the allowed range. ArrayOf rejects null elements. EqualTo compares
  * the current object's raw fields.
  *
